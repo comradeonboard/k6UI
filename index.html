@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>k6 Control</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 16px; font: 15px/1.5 system-ui, sans-serif;
+    background: #0f1419; color: #e6edf3;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { color: #8b949e; margin: 0 0 24px; }
+  .card {
+    background: #161b22; border: 1px solid #30363d; border-radius: 10px;
+    padding: 20px; margin-bottom: 16px;
+  }
+  label { display: block; font-size: 13px; color: #8b949e; margin-bottom: 6px; }
+  input {
+    width: 100%; padding: 10px 12px; border-radius: 7px;
+    border: 1px solid #30363d; background: #0d1117; color: #e6edf3; font: inherit;
+  }
+  input:focus { outline: 2px solid #388bfd; border-color: transparent; }
+  .row { display: flex; gap: 12px; margin-top: 14px; }
+  .row > div { flex: 1; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  button {
+    padding: 10px 18px; border: 1px solid #30363d; border-radius: 7px;
+    background: #21262d; color: #e6edf3; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #30363d; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #start { background: #238636; border-color: #2ea043; }
+  #start:hover:not(:disabled) { background: #2ea043; }
+  #stop { background: #da3633; border-color: #f85149; }
+  #stop:hover:not(:disabled) { background: #f85149; }
+  .status-line { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .badge {
+    padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: #30363d; color: #8b949e;
+  }
+  .badge.running { background: #1f6feb33; color: #58a6ff; border: 1px solid #388bfd; }
+  .badge.paused { background: #9e6a0333; color: #d29922; border: 1px solid #d29922; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { background: #0d1117; border: 1px solid #30363d; border-radius: 7px; padding: 10px 12px; }
+  .stat .k { font-size: 12px; color: #8b949e; }
+  .stat .v { font-size: 17px; font-weight: 600; word-break: break-all; }
+  pre {
+    background: #0d1117; border: 1px solid #30363d; border-radius: 7px;
+    padding: 12px; margin: 0; max-height: 260px; overflow: auto;
+    font: 12px/1.45 ui-monospace, monospace; color: #9ecbff; white-space: pre-wrap;
+  }
+  #msg { min-height: 20px; font-size: 13px; color: #d29922; }
+</style>
+</head>
+<body>
+<main>
+  <h1>k6 Control</h1>
+  <p class="sub">Pick a website, set the load, then start or stop the test.</p>
+
+  <div class="card">
+    <label for="url">Target website</label>
+    <input id="url" type="url" placeholder="https://example.com" value="https://example.com">
+    <div class="row">
+      <div>
+        <label for="vus">Virtual users (VUs)</label>
+        <input id="vus" type="number" min="1" max="10000" value="10">
+      </div>
+      <div>
+        <label for="duration">Duration (e.g. 30s, 5m)</label>
+        <input id="duration" type="text" value="5m">
+      </div>
+    </div>
+    <div class="buttons">
+      <button id="start">Start test</button>
+      <button id="stop" disabled>Stop test</button>
+    </div>
+    <p id="msg"></p>
+  </div>
+
+  <div class="card">
+    <div class="status-line">
+      <span id="badge" class="badge">STOPPED</span>
+      <span id="pid"></span>
+    </div>
+    <div class="grid">
+      <div class="stat"><div class="k">Target</div><div class="v" id="s-target">—</div></div>
+      <div class="stat"><div class="k">VUs (live)</div><div class="v" id="s-vus">—</div></div>
+      <div class="stat"><div class="k">Requests</div><div class="v" id="s-reqs">—</div></div>
+      <div class="stat"><div class="k">Iterations</div><div class="v" id="s-iters">—</div></div>
+      <div class="stat"><div class="k">Avg latency</div><div class="v" id="s-lat">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>k6 log (tail)</label>
+    <pre id="log">No test output yet.</pre>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const msg = (text) => { $('msg').textContent = text || ''; };
+
+async function post(path, body = {}) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  msg(data.ok ? (data.output || 'Done.') : (data.error || data.output || 'Failed.'));
+  return data;
+}
+
+$('start').onclick = () => post('/api/start', {
+  url: $('url').value.trim(),
+  vus: Number($('vus').value),
+  duration: $('duration').value.trim(),
+}).then(refresh);
+
+$('stop').onclick = () => post('/api/stop').then(refresh);
+
+async function refresh() {
+  let s;
+  try {
+    s = await (await fetch('/api/status')).json();
+  } catch (e) { return; }
+
+  const badge = $('badge');
+  badge.className = 'badge' + (s.running ? ' running' : '');
+  badge.textContent = s.running ? 'RUNNING' : 'STOPPED';
+  $('pid').textContent = s.pid ? `PID ${s.pid}` : '';
+
+  $('start').disabled = s.running;
+  $('stop').disabled = !s.running;
+
+  const m = s.metrics || {};
+  $('s-target').textContent = s.target || '—';
+  $('s-vus').textContent = m.vus?.value ?? s.vus ?? '—';
+  $('s-reqs').textContent = m.http_reqs?.count ?? '—';
+  $('s-iters').textContent = m.iterations?.count ?? '—';
+  const lat = m.http_req_duration?.avg;
+  $('s-lat').textContent = lat == null ? '—' : `${lat.toFixed(1)} ms`;
+
+  const log = $('log');
+  if (s.log && log.textContent !== s.log) {
+    log.textContent = s.log;
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>
