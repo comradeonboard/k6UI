@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="${BASH_SOURCE[0]}"
+if command -v readlink >/dev/null 2>&1; then
+  SCRIPT="$(readlink -f "$SCRIPT" 2>/dev/null || printf '%s' "$SCRIPT")"
+fi
+DIR="$(cd "$(dirname "$SCRIPT")" && pwd)"
 PID_FILE="$DIR/k6.pid"
 LOG_FILE="$DIR/k6.log"
 META_FILE="$DIR/k6.meta"
