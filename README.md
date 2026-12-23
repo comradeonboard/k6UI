@@ -1,4 +1,4 @@
-# k6-UI
+# k6UI
 
 A simple controller + local web UI for running [Grafana k6](https://k6.io/) load tests against any website you choose.
 
@@ -47,8 +47,8 @@ For other platforms, see the [k6 installation docs](https://grafana.com/docs/k6/
 Clone the repo and run the installer:
 
 ```bash
-git clone https://github.com/comradeonboard/k6-UI.git
-cd k6-UI
+git clone https://github.com/comradeonboard/k6UI.git
+cd k6UI
 ./install.sh
 ```
 
